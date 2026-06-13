@@ -1,7 +1,9 @@
 import { useState } from 'react'
-import { Layout, Tabs, Statistic, Row, Col, Card, Tag, Button, Input, Table, Drawer, Descriptions, Space, Progress } from 'antd'
+import { Layout, Tabs, Statistic, Row, Col, Card, Tag, Button, Input, Table, Drawer, Descriptions, Space, Progress, Select, message } from 'antd'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, AreaChart, Area } from 'recharts'
+import { InboxOutlined } from '@ant-design/icons'
 import { useTaskStore } from '../store/tasks'
+import ArchivePanel from './ArchivePanel'
 import type { Task, TaskStatus } from '../types'
 
 const { Header, Content } = Layout
@@ -13,12 +15,15 @@ const STATUS_COLORS: Record<TaskStatus, string> = {
 export default function Dashboard() {
   const store = useTaskStore()
   const [newTaskName, setNewTaskName] = useState('')
+  const [newTaskAssignee, setNewTaskAssignee] = useState<string | undefined>(undefined)
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [activeTab, setActiveTab] = useState('metrics')
 
   const taskColumns = [
     { title: 'ID', dataIndex: 'id', key: 'id', width: 100 },
     { title: '名称', dataIndex: 'name', key: 'name' },
     { title: '状态', dataIndex: 'status', key: 'status', render: (s: TaskStatus) => <Tag color={STATUS_COLORS[s]}>{s}</Tag> },
+    { title: '负责人', dataIndex: 'assignee', key: 'assignee', width: 100 },
     { title: '节点', dataIndex: 'node', key: 'node' },
     { title: '重试', key: 'retries', render: (_: any, r: Task) => `${r.retries}/${r.maxRetries}` },
     { title: '耗时', key: 'duration', render: (_: any, r: Task) => r.duration ? `${(r.duration / 1000).toFixed(1)}s` : '-' },
@@ -26,10 +31,33 @@ export default function Dashboard() {
       <Space>
         {r.status === 'failed' && <Button size="small" type="primary" onClick={() => store.retryTask(r.id)}>重试</Button>}
         {r.status === 'running' && <Button size="small" danger onClick={() => store.cancelTask(r.id)}>取消</Button>}
+        {(r.status === 'success' || r.status === 'failed') && (
+          <Button size="small" icon={<InboxOutlined />} onClick={() => { store.archiveTask(r.id); message.success(`任务 ${r.id} 已归档`) }}>
+            归档
+          </Button>
+        )}
         <Button size="small" onClick={() => { store.selectTask(r); setDrawerOpen(true) }}>详情</Button>
       </Space>
     )},
   ]
+
+  const handleAddTask = () => {
+    if (newTaskName) {
+      store.addTask(newTaskName, newTaskAssignee)
+      setNewTaskName('')
+      message.success('任务创建成功')
+    }
+  }
+
+  const handleBatchArchive = () => {
+    const completedCount = store.tasks.filter(t => t.status === 'success' || t.status === 'failed').length
+    if (completedCount === 0) {
+      message.info('没有可归档的已完成任务')
+      return
+    }
+    store.archiveCompletedTasks()
+    message.success(`已归档 ${completedCount} 个已完成任务`)
+  }
 
   const successCount = store.tasks.filter(t => t.status === 'success').length
   const failedCount = store.tasks.filter(t => t.status === 'failed').length
@@ -39,11 +67,32 @@ export default function Dashboard() {
     <Layout style={{ minHeight: '100vh' }}>
       <Header style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
         <h1 style={{ color: 'white', margin: 0, fontSize: 18 }}>🔧 分布式任务调度与监控平台</h1>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <Input placeholder="任务名称" value={newTaskName} onChange={e => setNewTaskName(e.target.value)} style={{ width: 160 }} />
-          <Button type="primary" onClick={() => { if (newTaskName) { store.addTask(newTaskName); setNewTaskName('') } }}>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center' }}>
+          <Input
+            placeholder="任务名称"
+            value={newTaskName}
+            onChange={e => setNewTaskName(e.target.value)}
+            style={{ width: 160 }}
+          />
+          <Select
+            placeholder="负责人"
+            value={newTaskAssignee}
+            onChange={setNewTaskAssignee}
+            style={{ width: 120 }}
+            allowClear
+          >
+            {store.assignees.map(a => (
+              <Select.Option key={a} value={a}>{a}</Select.Option>
+            ))}
+          </Select>
+          <Button type="primary" onClick={handleAddTask}>
             添加任务
           </Button>
+          {activeTab === 'tasks' && (
+            <Button icon={<InboxOutlined />} onClick={handleBatchArchive}>
+              批量归档已完成
+            </Button>
+          )}
         </div>
       </Header>
       <Content style={{ padding: 16 }}>
@@ -55,7 +104,7 @@ export default function Dashboard() {
           <Col span={6}><Card><Statistic title="失败" value={failedCount} valueStyle={{ color: '#ff4d4f' }} /></Card></Col>
         </Row>
 
-        <Tabs items={[
+        <Tabs activeKey={activeTab} onChange={setActiveTab} items={[
           { key: 'metrics', label: '监控指标', children: (
             <Row gutter={16}>
               <Col span={12}>
@@ -99,6 +148,7 @@ export default function Dashboard() {
           { key: 'tasks', label: '任务列表', children: (
             <Table dataSource={store.tasks} columns={taskColumns} rowKey="id" size="small" pagination={{ pageSize: 10 }} />
           )},
+          { key: 'archive', label: '归档检索', children: <ArchivePanel /> },
           { key: 'nodes', label: '集群节点', children: (
             <Row gutter={16}>
               {store.nodes.map(node => (
@@ -125,6 +175,7 @@ export default function Dashboard() {
                 <Descriptions.Item label="ID">{store.selectedTask.id}</Descriptions.Item>
                 <Descriptions.Item label="名称">{store.selectedTask.name}</Descriptions.Item>
                 <Descriptions.Item label="状态"><Tag color={STATUS_COLORS[store.selectedTask.status]}>{store.selectedTask.status}</Tag></Descriptions.Item>
+                <Descriptions.Item label="负责人">{store.selectedTask.assignee}</Descriptions.Item>
                 <Descriptions.Item label="执行节点">{store.selectedTask.node}</Descriptions.Item>
                 <Descriptions.Item label="重试次数">{store.selectedTask.retries}/{store.selectedTask.maxRetries}</Descriptions.Item>
                 <Descriptions.Item label="创建时间">{new Date(store.selectedTask.createdAt).toLocaleString()}</Descriptions.Item>

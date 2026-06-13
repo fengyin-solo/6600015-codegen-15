@@ -1,18 +1,22 @@
 export type TaskStatus = 'pending' | 'running' | 'success' | 'failed' | 'retry'
 export type NodeType = 'scheduler' | 'worker'
+export type TaskResult = 'success' | 'failed' | 'all'
 
 export interface Task {
   id: string
   name: string
   status: TaskStatus
   node: string
+  assignee: string
   createdAt: number
   startedAt?: number
   completedAt?: number
+  archivedAt?: number
   retries: number
   maxRetries: number
   duration?: number
   logs: string[]
+  isArchived: boolean
 }
 
 export interface ClusterNode {
